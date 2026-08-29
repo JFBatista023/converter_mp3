@@ -1,0 +1,15 @@
+# Este projeto NAO tem dependencias de terceiros em Python.
+# Tudo roda na biblioteca padrao (http.server, urllib, zipfile, subprocess,
+# concurrent.futures...), entao `pip install -r requirements.txt` nao instala nada.
+# O arquivo existe para deixar isso explicito e registrar o que o app espera do sistema.
+#
+# Requisitos reais, fora do pip:
+#
+#   Python  >= 3.8      (testado em 3.12)
+#   yt-dlp  atualizado  -> instalado em bin/ por ./setup.sh
+#   ffmpeg  no PATH     -> sudo apt install ffmpeg
+#
+# Prefere o yt-dlp via pip em vez do binario de bin/? Descomente a linha abaixo
+# e instale num venv; o server.py usa bin/yt-dlp se existir, senao o do PATH.
+#
+# yt-dlp>=2025.1.1

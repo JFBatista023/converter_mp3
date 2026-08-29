@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conversor MP3</title>
+<style>
+  :root{
+    --bg:#0d0f13; --card:#161a21; --line:#252b35; --fg:#e7eaf0; --muted:#8e97a6;
+    --accent:#1db954; --accent-2:#159c45; --err:#ff6b6b; --radius:14px;
+  }
+  @media (prefers-color-scheme: light){
+    :root{ --bg:#f4f6f9; --card:#fff; --line:#e2e6ec; --fg:#151922; --muted:#67707f; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    display:flex;justify-content:center;padding:40px 16px}
+  main{width:100%;max-width:720px}
+  h1{font-size:26px;margin:0 0 4px;letter-spacing:-.02em}
+  .sub{color:var(--muted);margin:0 0 24px;font-size:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:20px;margin-bottom:16px}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  input[type=text]{flex:1;min-width:240px;padding:12px 14px;border-radius:10px;
+    border:1px solid var(--line);background:transparent;color:var(--fg);font-size:15px;outline:none}
+  input[type=text]:focus{border-color:var(--accent)}
+  button{padding:12px 20px;border:0;border-radius:10px;background:var(--accent);color:#062610;
+    font-weight:600;font-size:15px;cursor:pointer}
+  button:hover:not(:disabled){background:var(--accent-2);color:#fff}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .opts{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:14px;
+    font-size:13px;color:var(--muted)}
+  .opts label{display:flex;gap:6px;align-items:center;cursor:pointer}
+  select{background:transparent;color:var(--fg);border:1px solid var(--line);
+    border-radius:8px;padding:5px 8px;font-size:13px}
+  .head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:12px}
+  .head strong{font-size:16px}
+  .tag{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+  .bar{height:8px;background:var(--line);border-radius:99px;overflow:hidden}
+  .bar > i{display:block;height:100%;width:0;background:var(--accent);
+    border-radius:99px;transition:width .3s ease}
+  .tracks{margin-top:16px;max-height:320px;overflow:auto;border-top:1px solid var(--line)}
+  .tr{display:flex;gap:10px;align-items:center;padding:8px 2px;border-bottom:1px solid var(--line);font-size:13px}
+  .tr .n{color:var(--muted);width:26px;text-align:right;flex:none}
+  .tr .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tr .s{flex:none;font-size:11px;color:var(--muted)}
+  .tr.done .s{color:var(--accent)}
+  .tr.failed .s{color:var(--err)}
+  .msg{color:var(--err);font-size:14px}
+  a.dl{display:inline-block;margin-top:14px;text-decoration:none}
+  .hint{font-size:12px;color:var(--muted);margin-top:6px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Conversor MP3</h1>
+  <p class="sub">Cole um link do YouTube, YouTube Music ou Spotify — musica vira MP3, playlist vira ZIP.</p>
+
+  <div class="card">
+    <div class="row">
+      <input id="url" type="text" placeholder="https://music.youtube.com/playlist?list=... ou nome da musica" autofocus>
+      <button id="go">Converter</button>
+    </div>
+    <div class="opts">
+      <label><input type="checkbox" id="playlist"> Link com playlist: baixar a playlist inteira</label>
+      <label>Qualidade
+        <select id="quality">
+          <option value="0">melhor</option>
+          <option value="320K">320 kbps</option>
+          <option value="192K">192 kbps</option>
+          <option value="128K">128 kbps</option>
+        </select>
+      </label>
+    </div>
+    <div class="hint">Playlists do Spotify sao resolvidas pelo titulo e buscadas no YouTube (limite de 50 faixas via pagina publica).</div>
+    <p id="msg" class="msg"></p>
+  </div>
+
+  <div class="card" id="job" hidden>
+    <div class="head">
+      <strong id="jtitle"></strong>
+      <span class="tag" id="jstatus"></span>
+    </div>
+    <div class="bar"><i id="jbar"></i></div>
+    <div class="tracks" id="jtracks"></div>
+    <a class="dl" id="jdl" hidden><button>Baixar arquivo</button></a>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const LABEL = {queued:'na fila', resolving:'lendo link', downloading:'baixando',
+               packing:'compactando', done:'pronto', error:'erro',
+               converting:'convertendo', failed:'falhou'};
+let timer = null;
+
+async function start(){
+  clearInterval(timer);
+  $('msg').textContent = '';
+  $('job').hidden = true;
+  $('jdl').hidden = true;
+  const input = $('url').value.trim();
+  if(!input) return;
+  $('go').disabled = true;
+  try{
+    const r = await fetch('/api/jobs', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({input, playlist:$('playlist').checked, quality:$('quality').value})
+    });
+    const data = await r.json();
+    if(!r.ok) throw new Error(data.error || 'falha ao criar o job');
+    $('job').hidden = false;
+    $('jtitle').textContent = 'preparando...';
+    $('jtracks').innerHTML = '';
+    poll(data.id);
+    timer = setInterval(() => poll(data.id), 1000);
+  }catch(e){
+    $('msg').textContent = e.message;
+    $('go').disabled = false;
+  }
+}
+
+async function poll(id){
+  let j;
+  try{ j = await (await fetch('/api/jobs/'+id)).json(); }catch{ return; }
+  $('jtitle').textContent = j.title || 'preparando...';
+  $('jstatus').textContent = LABEL[j.status] || j.status;
+  $('jbar').style.width = (j.status === 'done' ? 100 : j.progress) + '%';
+
+  $('jtracks').innerHTML = j.tracks.map((t, i) => `
+    <div class="tr ${t.status}">
+      <span class="n">${j.total > 1 ? i+1 : ''}</span>
+      <span class="t">${esc(t.artist ? t.artist + ' — ' + t.title : t.title)}</span>
+      <span class="s">${t.status === 'downloading' ? Math.round(t.progress)+'%' : (LABEL[t.status] || t.status)}</span>
+    </div>`).join('');
+
+  if(j.status === 'done'){
+    clearInterval(timer); $('go').disabled = false;
+    const a = $('jdl');
+    a.href = '/api/jobs/'+id+'/file';
+    a.setAttribute('download', j.result_name || '');
+    a.hidden = false;
+    a.querySelector('button').textContent = 'Baixar ' + (j.result_name || 'arquivo');
+  }else if(j.status === 'error'){
+    clearInterval(timer); $('go').disabled = false;
+    $('msg').textContent = j.error;
+  }
+}
+
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+$('go').onclick = start;
+$('url').onkeydown = e => { if(e.key === 'Enter') start(); };
+</script>
+</body>
+</html>
