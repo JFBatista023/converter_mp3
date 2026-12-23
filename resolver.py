@@ -115,9 +115,9 @@ def resolve_spotify(kind, sid):
 # --------------------------------------------------------------------------- #
 # YouTube / YouTube Music (e qualquer outro site suportado pelo yt-dlp)
 # --------------------------------------------------------------------------- #
-def resolve_youtube(ytdlp, url, want_playlist):
+def resolve_youtube(ytdlp, url, want_playlist, extra_args=()):
     cmd = [
-        ytdlp, "-J", "--flat-playlist", "--no-warnings", "--ignore-config",
+        ytdlp, *extra_args, "-J", "--flat-playlist", "--no-warnings", "--ignore-config",
         "--yes-playlist" if want_playlist else "--no-playlist", url,
     ]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
@@ -150,7 +150,7 @@ def resolve_youtube(ytdlp, url, want_playlist):
 
 
 # --------------------------------------------------------------------------- #
-def resolve(ytdlp, raw_input, want_playlist=False):
+def resolve(ytdlp, raw_input, want_playlist=False, extra_args=()):
     text = (raw_input or "").strip()
     if not text:
         raise ResolveError("Cole um link ou o nome de uma musica.")
@@ -164,7 +164,7 @@ def resolve(ytdlp, raw_input, want_playlist=False):
 
     parsed = urllib.parse.urlparse(text)
     if parsed.scheme in ("http", "https"):
-        return resolve_youtube(ytdlp, text, want_playlist)
+        return resolve_youtube(ytdlp, text, want_playlist, extra_args)
 
     # Texto livre: busca no YouTube.
     t = Track(text, query=text)

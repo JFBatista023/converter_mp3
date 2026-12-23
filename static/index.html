@@ -92,7 +92,7 @@
 const $ = id => document.getElementById(id);
 const LABEL = {queued:'na fila', resolving:'lendo link', downloading:'baixando',
                packing:'compactando', done:'pronto', error:'erro',
-               converting:'convertendo', failed:'falhou'};
+               converting:'convertendo', failed:'falhou', retrying:'tentando de novo'};
 let timer = null;
 
 async function start(){
@@ -129,7 +129,7 @@ async function poll(id){
   $('jbar').style.width = (j.status === 'done' ? 100 : j.progress) + '%';
 
   $('jtracks').innerHTML = j.tracks.map((t, i) => `
-    <div class="tr ${t.status}">
+    <div class="tr ${t.status}" title="${esc(t.error && t.status === 'failed' ? t.error : '')}">
       <span class="n">${j.total > 1 ? i+1 : ''}</span>
       <span class="t">${esc(t.artist ? t.artist + ' — ' + t.title : t.title)}</span>
       <span class="s">${t.status === 'downloading' ? Math.round(t.progress)+'%' : (LABEL[t.status] || t.status)}</span>
@@ -142,6 +142,11 @@ async function poll(id){
     a.setAttribute('download', j.result_name || '');
     a.hidden = false;
     a.querySelector('button').textContent = 'Baixar ' + (j.result_name || 'arquivo');
+    if(j.failed){
+      $('jstatus').textContent = 'incompleto';
+      $('msg').textContent = `ZIP incompleto: ${j.total - j.failed} de ${j.total} faixas. `
+        + 'Passe o mouse sobre as que falharam para ver o erro (detalhes em logs/conversor.log).';
+    }
   }else if(j.status === 'error'){
     clearInterval(timer); $('go').disabled = false;
     $('msg').textContent = j.error;

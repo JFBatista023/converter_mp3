@@ -2,3 +2,4 @@ bin/
 downloads/
 __pycache__/
 .env
+logs/

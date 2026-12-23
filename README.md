@@ -14,6 +14,7 @@ Sem dependencias Python — so a stdlib, mais os binarios `yt-dlp` e `ffmpeg`.
 ```
 
 `ffmpeg` precisa estar no PATH (`sudo apt install ffmpeg`).
+Tenha tambem `node` ou `deno` no PATH: sem um runtime JavaScript o YouTube pode recusar downloads (403).
 Porta/host: `./run.sh --port 9000 --host 0.0.0.0`.
 
 Rode `./setup.sh` de novo quando o YouTube mudar algo e os downloads comecarem a falhar —
@@ -75,7 +76,7 @@ Dois limites da API que nao sao bugs do app:
 - `spotify_api.py` — cliente da Web API do Spotify: token *client credentials* com cache,
   paginacao de playlists/albuns. Sem dependencias.
 - `downloader.py` — motor de jobs: baixa cada faixa com `yt-dlp -x --audio-format mp3`
-  (ate 3 em paralelo em playlists), embute metadados e capa, e zipa no final.
+  (ate 3 em paralelo em playlists), repete ate 3 vezes a faixa que falhar, embute metadados e capa, e zipa no final.
 - `server.py` — HTTP com `ThreadingHTTPServer`, so na stdlib.
 - `static/index.html` — interface (progresso por faixa, polling a cada 1s).
 
@@ -91,6 +92,8 @@ Dois limites da API que nao sao bugs do app:
 Qualidade: `0` (melhor), `320K`, `192K`, `128K`.
 
 ## Arquivos
+
+Falhas e novas tentativas ficam em `logs/conversor.log` (rotaciona em 1 MB).
 
 Saidas ficam em `downloads/<job-id>/` e sao apagadas automaticamente na proxima inicializacao
 do servidor quando passam de 24h. O servidor escuta so em `127.0.0.1` por padrao.

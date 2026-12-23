@@ -2,6 +2,7 @@
 """Servidor local: playlist/musica do YouTube Music ou Spotify -> mp3 (ou zip)."""
 import argparse
 import json
+import logging
 import mimetypes
 import os
 import shutil
@@ -9,6 +10,7 @@ import sys
 import urllib.parse
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from logging.handlers import RotatingFileHandler
 
 from downloader import Engine
 from resolver import SPOTIFY
@@ -16,6 +18,7 @@ from resolver import SPOTIFY
 BASE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(BASE, "static")
 DOWNLOADS = os.path.join(BASE, "downloads")
+LOG_FILE = os.path.join(BASE, "logs", "conversor.log")
 MAX_BODY = 64 * 1024
 
 
@@ -27,6 +30,15 @@ def find_ytdlp():
     if found:
         return found
     sys.exit("yt-dlp nao encontrado. Rode ./setup.sh para baixar em bin/yt-dlp.")
+
+
+def setup_logging():
+    os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
+    handler = RotatingFileHandler(LOG_FILE, maxBytes=1_000_000, backupCount=3, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    logger = logging.getLogger("conversor")
+    logger.setLevel(logging.INFO)
+    logger.addHandler(handler)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -138,6 +150,7 @@ def main():
     if not shutil.which("ffmpeg"):
         sys.exit("ffmpeg nao encontrado no PATH (necessario para gerar mp3).")
 
+    setup_logging()
     engine = Engine(ytdlp, DOWNLOADS)
     engine.purge_old()
     Handler.engine = engine
@@ -145,6 +158,9 @@ def main():
     httpd = ThreadingHTTPServer((args.host, args.port), Handler)
     httpd.daemon_threads = True
     print(f"yt-dlp: {ytdlp}")
+    if not engine.js_args and not shutil.which("deno"):
+        print("aviso: sem node nem deno no PATH; o YouTube pode recusar downloads (403).")
+    print(f"log: {LOG_FILE}")
     print("spotify: Web API (credenciais do .env)" if SPOTIFY
           else "spotify: pagina de embed (sem credenciais, ate ~50 faixas por playlist)")
     print(f"Servidor em http://{args.host}:{args.port}  (Ctrl+C para parar)")

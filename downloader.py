@@ -1,4 +1,5 @@
 """Motor de download: um job = uma entrada do usuario virando mp3 ou zip."""
+import logging
 import os
 import re
 import shutil
@@ -14,6 +15,20 @@ from resolver import ResolveError, resolve
 PROGRESS_RE = re.compile(r"\[download\]\s+([\d.]+)%")
 ILLEGAL_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 MAX_PARALLEL = 3
+# Pausa (s) antes de cada nova tentativa: o YouTube devolve 403 e bloqueio de bot intermitentes.
+RETRY_DELAYS = (3, 10, 20)
+# Erros que nao mudam tentando de novo.
+PERMANENT_RE = re.compile(
+    r"private video|has been removed|account .*terminated|copyright|members-only|"
+    r"not (?:made this video )?available in your country", re.I)
+
+log = logging.getLogger("conversor")
+
+
+def js_runtime_args():
+    """O yt-dlp so habilita o deno por padrao; se houver node no PATH, habilita tambem."""
+    node = shutil.which("node")
+    return ["--js-runtimes", f"node:{node}"] if node else []
 
 
 def safe_name(name, maxlen=110):
@@ -39,6 +54,7 @@ class Job:
         self.result_name = None
         self.created = time.time()
         self.lock = threading.Lock()
+        self.cancelled = threading.Event()
 
     def snapshot(self):
         with self.lock:
@@ -54,6 +70,7 @@ class Job:
                 "error": self.error,
                 "tracks": list(self.tracks),
                 "done": done,
+                "failed": sum(1 for t in self.tracks if t["status"] == "failed"),
                 "total": len(self.tracks),
                 "progress": round(partial, 1),
                 "result_name": self.result_name,
@@ -74,6 +91,7 @@ class Engine:
     def __init__(self, ytdlp, root):
         self.ytdlp = ytdlp
         self.root = root
+        self.js_args = js_runtime_args()
         self.jobs = {}
         self.lock = threading.Lock()
 
@@ -92,6 +110,7 @@ class Engine:
         with self.lock:
             job = self.jobs.pop(job_id, None)
         if job:
+            job.cancelled.set()
             shutil.rmtree(job.dir, ignore_errors=True)
         return bool(job)
 
@@ -99,7 +118,7 @@ class Engine:
     def _run(self, job):
         try:
             job._set(status="resolving")
-            res = resolve(self.ytdlp, job.raw_input, job.want_playlist)
+            res = resolve(self.ytdlp, job.raw_input, job.want_playlist, self.js_args)
             with job.lock:
                 job.title = res.title
                 job.kind = res.kind
@@ -141,23 +160,45 @@ class Engine:
                 job._set(result_path=got[0], result_name=os.path.basename(got[0]))
 
             job._set(status="done")
+            log.info("job %s (%s): %d de %d faixas baixadas", job.id, res.title, len(got), len(files))
         except Exception as exc:  # noqa: BLE001 - a mensagem vai para a UI
+            log.error("job %s (%s) falhou: %s", job.id, job.raw_input, exc)
             job._set(status="error", error=str(exc) or exc.__class__.__name__)
 
     def _download(self, job, i, track, base):
         target = track.url or f"ytsearch1:{track.query}"
         template = os.path.join(job.dir, base.replace("%", "%%") + ".%(ext)s")
         cmd = [
-            self.ytdlp, "--ignore-config", "--no-warnings", "--newline", "--no-playlist",
+            self.ytdlp, *self.js_args, "--ignore-config", "--newline", "--no-playlist",
             "-f", "bestaudio/best", "-x", "--audio-format", "mp3",
             "--audio-quality", job.quality, "--embed-metadata", "--embed-thumbnail",
             "--retries", "3", "-o", template, target,
         ]
-        job._track(i, status="downloading")
+        out = os.path.join(job.dir, base + ".mp3")
+        attempts = len(RETRY_DELAYS) + 1
+        for attempt in range(1, attempts + 1):
+            err = self._attempt(job, i, cmd, out)
+            if err is None:
+                if attempt > 1:
+                    log.info("job %s faixa %d: ok na tentativa %d", job.id, i + 1, attempt)
+                return out
+            log.warning("job %s faixa %d (%s) [%s]: tentativa %d/%d falhou: %s",
+                        job.id, i + 1, track.label, target, attempt, attempts, err)
+            if attempt == attempts or PERMANENT_RE.search(err):
+                break
+            job._track(i, status="retrying", progress=0.0)
+            if job.cancelled.wait(RETRY_DELAYS[attempt - 1]):
+                break
+        job._track(i, status="failed", progress=0.0, error=err[:200])
+        return None
+
+    def _attempt(self, job, i, cmd, out):
+        """Roda o yt-dlp uma vez. Devolve None se deu certo, senao a mensagem de erro."""
+        job._track(i, status="downloading", progress=0.0)
+        last_err = ""
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     text=True, bufsize=1)
-            last_err = ""
             for line in proc.stdout:
                 line = line.strip()
                 m = PROGRESS_RE.search(line)
@@ -165,20 +206,18 @@ class Engine:
                     job._track(i, progress=min(float(m.group(1)), 99.0))
                 elif line.startswith("ERROR"):
                     last_err = line
+                elif line.startswith("WARNING"):
+                    log.info("job %s faixa %d: %s", job.id, i + 1, line)
                 elif "[ExtractAudio]" in line:
                     job._track(i, status="converting", progress=99.0)
             proc.wait()
         except Exception as exc:  # noqa: BLE001
-            job._track(i, status="failed", progress=0.0, error=str(exc))
-            return None
+            return str(exc) or exc.__class__.__name__
 
-        out = os.path.join(job.dir, base + ".mp3")
         if proc.returncode == 0 and os.path.exists(out):
             job._track(i, status="done", progress=100.0)
-            return out
-        job._track(i, status="failed", progress=0.0,
-                   error=last_err[:200] or "yt-dlp falhou nessa faixa")
-        return None
+            return None
+        return last_err or f"yt-dlp falhou nessa faixa (codigo {proc.returncode})"
 
     # ------------------------------------------------------------------ #
     def purge_old(self, max_age_hours=24):
