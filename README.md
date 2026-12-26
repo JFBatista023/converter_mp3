@@ -20,6 +20,37 @@ Porta/host: `./run.sh --port 9000 --host 0.0.0.0`.
 Rode `./setup.sh` de novo quando o YouTube mudar algo e os downloads comecarem a falhar —
 o yt-dlp e atualizado com frequencia.
 
+## App desktop (Windows)
+
+O mesmo app em uma janela nativa, sem terminal, WSL ou Docker. Para gerar e instalar
+(ou atualizar depois de mudar o codigo), a partir da pasta do projeto:
+
+```bash
+# no WSL
+powershell.exe -ExecutionPolicy Bypass -File "$(wslpath -w build_windows.ps1)"
+```
+
+```powershell
+# no PowerShell
+powershell -ExecutionPolicy Bypass -File build_windows.ps1
+```
+
+Requisitos no Windows: Python 3.10+ (so para gerar), `ffmpeg` (`winget install Gyan.FFmpeg`)
+e o WebView2, que ja vem no Windows 11. O yt-dlp e o Deno vao dentro do app.
+
+| O que | Onde |
+|---|---|
+| Programa | `D:\ConversorMP3\app` |
+| `.env`, logs, yt-dlp e conversoes temporarias | `D:\ConversorMP3\dados` |
+| MP3/ZIP final | onde voce escolher no "Salvar como" (abre em `D:\Downloads`) |
+
+Para instalar em outro lugar, acrescente `-Root E:\ConversorMP3 -Downloads E:\Musicas` ao comando.
+O script copia o `.env` do projeto na primeira instalacao; depois disso, edite o de `dados`.
+A pasta inicial do "Salvar como" e a linha `CONVERSOR_DOWNLOADS=` desse arquivo.
+O yt-dlp se atualiza sozinho, no maximo uma vez por dia, ao abrir o app.
+
+Para desinstalar, apague `D:\ConversorMP3` e os atalhos da Area de Trabalho e do Menu Iniciar.
+
 ## O que aceita
 
 | Entrada | Resultado |
@@ -78,6 +109,9 @@ Dois limites da API que nao sao bugs do app:
 - `downloader.py` — motor de jobs: baixa cada faixa com `yt-dlp -x --audio-format mp3`
   (ate 3 em paralelo em playlists), repete ate 3 vezes a faixa que falhar, embute metadados e capa, e zipa no final.
 - `server.py` — HTTP com `ThreadingHTTPServer`, so na stdlib.
+- `desktop.py` — app Windows: sobe o servidor em uma porta livre e abre a janela (pywebview).
+- `paths.py` — onde ficam recursos e dados, no servidor e no app desktop.
+- `static/logo.svg` e `static/logo.ico` — logo da interface e icone do app.
 - `static/index.html` — interface (progresso por faixa, polling a cada 1s).
 
 ### API

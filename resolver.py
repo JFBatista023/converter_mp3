@@ -5,6 +5,7 @@ import subprocess
 import urllib.parse
 import urllib.request
 
+from paths import NO_WINDOW
 from spotify_api import SpotifyClient, SpotifyError, load_env
 
 load_env()
@@ -120,7 +121,8 @@ def resolve_youtube(ytdlp, url, want_playlist, extra_args=()):
         ytdlp, *extra_args, "-J", "--flat-playlist", "--no-warnings", "--ignore-config",
         "--yes-playlist" if want_playlist else "--no-playlist", url,
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+    proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=180,
+                          creationflags=NO_WINDOW)
     if proc.returncode != 0:
         err = (proc.stderr or "").strip().splitlines()
         raise ResolveError(err[-1] if err else "yt-dlp nao conseguiu ler esse link.")

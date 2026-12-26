@@ -10,6 +10,7 @@ import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
+from paths import BIN, EXE, NO_WINDOW
 from resolver import ResolveError, resolve
 
 PROGRESS_RE = re.compile(r"\[download\]\s+([\d.]+)%")
@@ -26,7 +27,13 @@ log = logging.getLogger("conversor")
 
 
 def js_runtime_args():
-    """O yt-dlp so habilita o deno por padrao; se houver node no PATH, habilita tambem."""
+    """Usa o deno de bin/ (app desktop) ou, se houver, o node do PATH.
+
+    O yt-dlp so habilita sozinho o deno que estiver no PATH.
+    """
+    deno = os.path.join(BIN, "deno" + EXE)
+    if os.path.isfile(deno):
+        return ["--js-runtimes", f"deno:{deno}"]
     node = shutil.which("node")
     return ["--js-runtimes", f"node:{node}"] if node else []
 
@@ -88,9 +95,10 @@ class Job:
 
 
 class Engine:
-    def __init__(self, ytdlp, root):
+    def __init__(self, ytdlp, root, ffmpeg):
         self.ytdlp = ytdlp
         self.root = root
+        self.ffmpeg = ffmpeg
         self.js_args = js_runtime_args()
         self.jobs = {}
         self.lock = threading.Lock()
@@ -172,7 +180,7 @@ class Engine:
             self.ytdlp, *self.js_args, "--ignore-config", "--newline", "--no-playlist",
             "-f", "bestaudio/best", "-x", "--audio-format", "mp3",
             "--audio-quality", job.quality, "--embed-metadata", "--embed-thumbnail",
-            "--retries", "3", "-o", template, target,
+            "--ffmpeg-location", os.path.dirname(self.ffmpeg), "--retries", "3", "-o", template, target,
         ]
         out = os.path.join(job.dir, base + ".mp3")
         attempts = len(RETRY_DELAYS) + 1
@@ -198,7 +206,8 @@ class Engine:
         last_err = ""
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    text=True, bufsize=1)
+                                    text=True, errors="replace", bufsize=1,
+                                    creationflags=NO_WINDOW)
             for line in proc.stdout:
                 line = line.strip()
                 m = PROGRESS_RE.search(line)

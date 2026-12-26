@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Conversor MP3</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 <style>
   :root{
     --bg:#0d0f13; --card:#161a21; --line:#252b35; --fg:#e7eaf0; --muted:#8e97a6;
@@ -17,7 +18,8 @@
     font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
     display:flex;justify-content:center;padding:40px 16px}
   main{width:100%;max-width:720px}
-  h1{font-size:26px;margin:0 0 4px;letter-spacing:-.02em}
+  h1{font-size:26px;margin:0 0 4px;letter-spacing:-.02em;display:flex;align-items:center;gap:12px}
+  h1 img{width:40px;height:40px}
   .sub{color:var(--muted);margin:0 0 24px;font-size:14px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
     padding:20px;margin-bottom:16px}
@@ -54,7 +56,7 @@
 </head>
 <body>
 <main>
-  <h1>Conversor MP3</h1>
+  <h1><img src="/static/logo.svg" alt="">Conversor MP3</h1>
   <p class="sub">Cole um link do YouTube, YouTube Music ou Spotify — musica vira MP3, playlist vira ZIP.</p>
 
   <div class="card">
@@ -85,6 +87,7 @@
     <div class="bar"><i id="jbar"></i></div>
     <div class="tracks" id="jtracks"></div>
     <a class="dl" id="jdl" hidden><button>Baixar arquivo</button></a>
+    <p class="hint" id="saved"></p>
   </div>
 </main>
 
@@ -100,6 +103,7 @@ async function start(){
   $('msg').textContent = '';
   $('job').hidden = true;
   $('jdl').hidden = true;
+  $('saved').textContent = '';
   const input = $('url').value.trim();
   if(!input) return;
   $('go').disabled = true;
@@ -141,16 +145,26 @@ async function poll(id){
     a.href = '/api/jobs/'+id+'/file';
     a.setAttribute('download', j.result_name || '');
     a.hidden = false;
+    a.onclick = e => { if(window.pywebview){ e.preventDefault(); save(id); } };
     a.querySelector('button').textContent = 'Baixar ' + (j.result_name || 'arquivo');
     if(j.failed){
       $('jstatus').textContent = 'incompleto';
       $('msg').textContent = `ZIP incompleto: ${j.total - j.failed} de ${j.total} faixas. `
-        + 'Passe o mouse sobre as que falharam para ver o erro (detalhes em logs/conversor.log).';
+        + 'Passe o mouse sobre as que falharam para ver o erro (detalhes em conversor.log).';
     }
   }else if(j.status === 'error'){
     clearInterval(timer); $('go').disabled = false;
     $('msg').textContent = j.error;
   }
+}
+
+// App desktop: "Salvar como" do proprio app. No navegador o link baixa normalmente.
+async function save(id){
+  $('msg').textContent = '';
+  try{
+    const path = await window.pywebview.api.save(id);
+    if(path) $('saved').textContent = 'Salvo em ' + path;
+  }catch(e){ $('msg').textContent = 'Nao foi possivel salvar: ' + e.message; }
 }
 
 function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }

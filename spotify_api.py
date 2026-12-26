@@ -8,7 +8,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-BASE = os.path.dirname(os.path.abspath(__file__))
+from paths import DATA
+
 API = "https://api.spotify.com/v1"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
 
@@ -34,7 +35,7 @@ def _fmt_retry(exc):
 
 def load_env(path=None):
     """Le um .env simples (KEY=valor) para o os.environ, sem sobrescrever o que ja existe."""
-    path = path or os.path.join(BASE, ".env")
+    path = path or os.path.join(DATA, ".env")
     if not os.path.isfile(path):
         return
     with open(path, encoding="utf-8") as fh:

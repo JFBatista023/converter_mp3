@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Servidor local: playlist/musica do YouTube Music ou Spotify -> mp3 (ou zip)."""
 import argparse
+import glob
 import json
 import logging
 import mimetypes
@@ -13,23 +14,30 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from logging.handlers import RotatingFileHandler
 
 from downloader import Engine
+from paths import BIN, DATA, EXE, RESOURCES
 from resolver import SPOTIFY
 
-BASE = os.path.dirname(os.path.abspath(__file__))
-STATIC = os.path.join(BASE, "static")
-DOWNLOADS = os.path.join(BASE, "downloads")
-LOG_FILE = os.path.join(BASE, "logs", "conversor.log")
+STATIC = os.path.join(RESOURCES, "static")
+DOWNLOADS = os.path.join(DATA, "downloads")
+LOG_FILE = os.path.join(DATA, "logs", "conversor.log")
 MAX_BODY = 64 * 1024
 
 
 def find_ytdlp():
-    local = os.path.join(BASE, "bin", "yt-dlp")
+    local = os.path.join(BIN, "yt-dlp" + EXE)
     if os.path.isfile(local) and os.access(local, os.X_OK):
         return local
-    found = shutil.which("yt-dlp")
-    if found:
-        return found
-    sys.exit("yt-dlp nao encontrado. Rode ./setup.sh para baixar em bin/yt-dlp.")
+    return shutil.which("yt-dlp")
+
+
+def find_ffmpeg():
+    found = shutil.which("ffmpeg")
+    if not found and os.name == "nt":
+        # Instalado pelo winget, mas fora do PATH que este processo herdou.
+        hits = glob.glob(os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet",
+                                      "Packages", "*FFmpeg*", "**", "ffmpeg.exe"), recursive=True)
+        found = max(hits, key=os.path.getmtime, default=None)
+    return found
 
 
 def setup_logging():
@@ -136,7 +144,19 @@ class Handler(BaseHTTPRequestHandler):
         return self._error("rota invalida", HTTPStatus.NOT_FOUND)
 
     def log_message(self, fmt, *args):
-        sys.stderr.write("  %s\n" % (fmt % args))
+        if sys.stderr:  # None no app desktop, que nao tem console
+            sys.stderr.write("  %s\n" % (fmt % args))
+
+
+def create_server(host, port, ytdlp, ffmpeg):
+    os.makedirs(DOWNLOADS, exist_ok=True)
+    engine = Engine(ytdlp, DOWNLOADS, ffmpeg)
+    engine.purge_old()
+    Handler.engine = engine
+    httpd = ThreadingHTTPServer((host, port), Handler)
+    httpd.daemon_threads = True
+    httpd.engine = engine
+    return httpd
 
 
 def main():
@@ -145,20 +165,17 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     args = ap.parse_args()
 
-    os.makedirs(DOWNLOADS, exist_ok=True)
     ytdlp = find_ytdlp()
-    if not shutil.which("ffmpeg"):
+    if not ytdlp:
+        sys.exit("yt-dlp nao encontrado. Rode ./setup.sh para baixar em bin/yt-dlp.")
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
         sys.exit("ffmpeg nao encontrado no PATH (necessario para gerar mp3).")
 
     setup_logging()
-    engine = Engine(ytdlp, DOWNLOADS)
-    engine.purge_old()
-    Handler.engine = engine
-
-    httpd = ThreadingHTTPServer((args.host, args.port), Handler)
-    httpd.daemon_threads = True
+    httpd = create_server(args.host, args.port, ytdlp, ffmpeg)
     print(f"yt-dlp: {ytdlp}")
-    if not engine.js_args and not shutil.which("deno"):
+    if not Handler.engine.js_args and not shutil.which("deno"):
         print("aviso: sem node nem deno no PATH; o YouTube pode recusar downloads (403).")
     print(f"log: {LOG_FILE}")
     print("spotify: Web API (credenciais do .env)" if SPOTIFY
